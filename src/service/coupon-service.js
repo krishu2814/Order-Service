@@ -1,4 +1,8 @@
 const CouponRepository = require("../repository/coupon-repository");
+const { DEFAULT_CURRENCY } = require("../config/serverConfig");
+
+const currencySymbol = () =>
+  String(DEFAULT_CURRENCY || "INR").toUpperCase() === "INR" ? "₹" : "$";
 
 class CouponService {
   constructor() {
@@ -10,6 +14,25 @@ class CouponService {
       throw new Error("Missing required coupon fields: code, discountType, discountValue, validUntil");
     }
 
+    const type = String(data.discountType).toUpperCase();
+    if (!["PERCENTAGE", "FLAT"].includes(type)) {
+      throw new Error("discountType must be PERCENTAGE or FLAT");
+    }
+
+    const discountValue = Number(data.discountValue);
+    if (!Number.isFinite(discountValue) || discountValue <= 0) {
+      throw new Error("discountValue must be a positive number");
+    }
+    if (type === "PERCENTAGE" && discountValue > 100) {
+      throw new Error("Percentage discountValue cannot exceed 100");
+    }
+    if (data.minOrderValue !== undefined && Number(data.minOrderValue) < 0) {
+      throw new Error("minOrderValue cannot be negative");
+    }
+    if (data.maxDiscountAmount !== undefined && Number(data.maxDiscountAmount) < 0) {
+      throw new Error("maxDiscountAmount cannot be negative");
+    }
+
     const existing = await this.couponRepository.getCouponByCode(data.code);
     if (existing) {
       throw new Error(`Coupon with code ${data.code.toUpperCase()} already exists`);
@@ -17,6 +40,8 @@ class CouponService {
 
     return await this.couponRepository.createCoupon({
       ...data,
+      discountType: type,
+      discountValue,
       code: data.code.trim().toUpperCase(),
     });
   }
@@ -72,7 +97,7 @@ class CouponService {
     const amount = Number(originalAmount || 0);
     if (amount < coupon.minOrderValue) {
       throw new Error(
-        `Minimum order amount of $${coupon.minOrderValue.toFixed(2)} is required to apply this coupon`,
+        `Minimum order amount of ${currencySymbol()}${coupon.minOrderValue.toFixed(2)} is required to apply this coupon`,
       );
     }
 
@@ -99,7 +124,7 @@ class CouponService {
       discountAmount,
       originalAmount: amount,
       finalAmount,
-      message: `Coupon ${coupon.code} applied successfully! You saved $${discountAmount.toFixed(2)}`,
+      message: `Coupon ${coupon.code} applied successfully! You saved ${currencySymbol()}${discountAmount.toFixed(2)}`,
     };
   }
 
