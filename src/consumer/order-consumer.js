@@ -130,6 +130,42 @@ const initOrderConsumers = async () => {
       }
     },
   );
+
+  await startConsumer(
+    "order_refund_processed_queue",
+    "REFUND_PROCESSED",
+    async (data) => {
+      const existingOrder = await orderRepository.getOrderById(data.orderId);
+      if (!existingOrder) {
+        console.warn(`Order not found for REFUND_PROCESSED: ${data.orderId}`);
+        return;
+      }
+
+      const refundKey = String(data.returnId || data.refundTransactionId || "");
+      const processedIds = Array.isArray(existingOrder.processedRefundIds)
+        ? existingOrder.processedRefundIds
+        : [];
+      if (refundKey && processedIds.includes(refundKey)) {
+        console.log(`[Order Service] Duplicate REFUND_PROCESSED ignored for ${data.orderId} (${refundKey})`);
+        return;
+      }
+
+      const delta = Number(data.refundAmount || 0);
+      const nextRefundedAmount = Math.round(((Number(existingOrder.refundedAmount) || 0) + delta) * 100) / 100;
+      const isFullRefund = nextRefundedAmount >= Number(existingOrder.totalAmount || 0);
+
+      await orderRepository.updateOrder(data.orderId, {
+        refundedAmount: nextRefundedAmount,
+        refundTransactionId: data.refundTransactionId || existingOrder.refundTransactionId,
+        paymentStatus: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
+        processedRefundIds: refundKey ? [...processedIds, refundKey] : processedIds,
+      });
+
+      console.log(
+        `[Order Service] Order ${data.orderId} updated with refund ${delta} (${isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED"})`,
+      );
+    },
+  );
 };
 
 module.exports = initOrderConsumers;

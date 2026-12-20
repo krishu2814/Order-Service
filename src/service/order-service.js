@@ -4,6 +4,8 @@ const axios = require("axios");
 const {
   CART_SERVICE_URL,
   PRODUCT_SERVICE_URL,
+  DEFAULT_CURRENCY,
+  ALLOW_CLIENT_ITEM_FALLBACK,
 } = require("../config/serverConfig");
 const { publishEvent } = require("../config/rabbitmq");
 const {
@@ -72,7 +74,7 @@ class OrderService {
       try {
         product = await this.getProduct(item.productId);
       } catch (err) {
-        if (item.name && item.price) {
+        if (ALLOW_CLIENT_ITEM_FALLBACK && item.name && item.price !== undefined) {
           product = {
             _id: item.productId,
             name: item.name,
@@ -82,7 +84,7 @@ class OrderService {
       }
 
       if (!product) {
-        if (item.name && item.price) {
+        if (ALLOW_CLIENT_ITEM_FALLBACK && item.name && item.price !== undefined) {
           product = {
             _id: item.productId,
             name: item.name,
@@ -127,6 +129,7 @@ class OrderService {
       discountAmount,
       couponCode: appliedCoupon,
       totalAmount: finalTotal,
+      currency: DEFAULT_CURRENCY || "INR",
       deliveryAddress,
       orderStatus: "PENDING",
       paymentStatus: "PENDING",
@@ -143,8 +146,68 @@ class OrderService {
     return order;
   }
 
-  async getOrderById(orderId) {
-    return await this.orderRepository.getOrderById(orderId);
+  async getOrderById(orderId, requester = null) {
+    const order = await this.orderRepository.getOrderById(orderId);
+    if (!order) return null;
+    if (
+      requester &&
+      requester.role !== "admin" &&
+      String(order.userId) !== String(requester.userId)
+    ) {
+      throw new ForbiddenError("Unauthorized: You do not have permission to view this order", "ORDER_FORBIDDEN");
+    }
+    return order;
+  }
+
+  async updateOrderStatus(orderId, nextStatus, metadata = {}) {
+    const ALLOWED_TRANSITIONS = {
+      PENDING: ["READY_FOR_PAYMENT", "CANCELLED"],
+      READY_FOR_PAYMENT: ["CONFIRMED", "CANCELLED"],
+      CONFIRMED: ["DELIVERED"],
+      DELIVERED: [],
+      CANCELLED: [],
+    };
+
+    const order = await this.orderRepository.getOrderById(orderId);
+    if (!order) {
+      throw new NotFoundError(`Order not found with ID: ${orderId}`, "ORDER_NOT_FOUND");
+    }
+
+    const normalizedNext = String(nextStatus || "").toUpperCase();
+    const allowed = ALLOWED_TRANSITIONS[order.orderStatus] || [];
+    if (!allowed.includes(normalizedNext)) {
+      throw new BadRequestError(
+        `Invalid order status transition from ${order.orderStatus} to ${normalizedNext}`,
+        "ORDER_STATE_INVALID",
+      );
+    }
+
+    const updatePayload = { orderStatus: normalizedNext };
+    if (metadata.trackingNumber) {
+      updatePayload.trackingNumber = metadata.trackingNumber;
+    }
+    if (normalizedNext === "DELIVERED") {
+      updatePayload.deliveredAt = metadata.deliveredAt
+        ? new Date(metadata.deliveredAt)
+        : new Date();
+    }
+
+    const updatedOrder = await this.orderRepository.updateOrder(orderId, updatePayload);
+
+    if (normalizedNext === "DELIVERED") {
+      await publishEvent("ORDER_DELIVERED", {
+        event: "ORDER_DELIVERED",
+        orderId: updatedOrder._id,
+        userId: updatedOrder.userId,
+        deliveredAt: updatedOrder.deliveredAt.toISOString(),
+        trackingNumber: updatedOrder.trackingNumber || null,
+        totalAmount: updatedOrder.totalAmount,
+        currency: updatedOrder.currency || DEFAULT_CURRENCY || "INR",
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    return updatedOrder;
   }
 
   async getUserOrders(userId) {

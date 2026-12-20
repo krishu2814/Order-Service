@@ -8,4 +8,6 @@ module.exports = {
   PRODUCT_SERVICE_URL: process.env.PRODUCT_SERVICE_URL,
   EXCHANGE_NAME: process.env.EXCHANGE_NAME,
   SECRET_TOKEN: process.env.SECRET_TOKEN,
+  DEFAULT_CURRENCY: process.env.DEFAULT_CURRENCY || "INR",
+  ALLOW_CLIENT_ITEM_FALLBACK: process.env.ALLOW_CLIENT_ITEM_FALLBACK === "true",
 };

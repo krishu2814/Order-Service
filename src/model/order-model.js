@@ -57,6 +57,13 @@ const orderSchema = new mongoose.Schema(
       required: true,
     },
 
+    currency: {
+      type: String,
+      default: "INR",
+      uppercase: true,
+      trim: true,
+    },
+
     orderStatus: {
       type: String,
       enum: [
@@ -72,13 +79,48 @@ const orderSchema = new mongoose.Schema(
 
     paymentStatus: {
       type: String,
-      enum: ["PENDING", "SUCCESS", "FAILED"],
+      enum: [
+        "PENDING",
+        "SUCCESS",
+        "FAILED",
+        "CANCELLED",
+        "PARTIALLY_REFUNDED",
+        "REFUNDED",
+      ],
       default: "PENDING",
     },
 
     transactionId: {
       type: String,
     },
+
+    trackingNumber: {
+      type: String,
+    },
+
+    shippedAt: {
+      type: Date,
+    },
+
+    deliveredAt: {
+      type: Date,
+    },
+
+    refundedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    refundTransactionId: {
+      type: String,
+    },
+
+    processedRefundIds: [
+      {
+        type: String,
+      },
+    ],
 
     deliveryAddress: {
       type: mongoose.Schema.Types.Mixed,

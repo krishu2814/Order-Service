@@ -1,5 +1,5 @@
 const OrderService = require("../service/order-service");
-const { NotFoundError } = require("../utils/errors/app-error");
+const { NotFoundError, ForbiddenError } = require("../utils/errors/app-error");
 
 class OrderController {
   constructor() {
@@ -39,16 +39,46 @@ class OrderController {
   async getOrderById(req, res, next) {
     try {
       const orderId = req.params.id;
-      const order = await this.orderService.getOrderById(orderId);
+      const userId = req.user.id || req.user.userId;
+      const userRole = req.user.role;
+      const order = await this.orderService.getOrderById(orderId, {
+        userId,
+        role: userRole,
+      });
 
       if (!order) {
         throw new NotFoundError(`Order not found with ID: ${orderId}`, "ORDER_NOT_FOUND");
+      }
+
+      if (userRole !== "admin" && String(order.userId) !== String(userId)) {
+        throw new ForbiddenError("Unauthorized: You do not have permission to view this order", "ORDER_FORBIDDEN");
       }
 
       return res.status(200).json({
         success: true,
         data: order,
         message: "Order retrieved successfully",
+        error: {},
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateOrderStatus(req, res, next) {
+    try {
+      const orderId = req.params.id;
+      const { status, trackingNumber, deliveredAt } = req.body;
+
+      const order = await this.orderService.updateOrderStatus(orderId, status, {
+        trackingNumber,
+        deliveredAt,
+      });
+
+      return res.status(200).json({
+        success: true,
+        data: order,
+        message: `Order status updated to ${order.orderStatus}`,
         error: {},
       });
     } catch (error) {
